@@ -1,0 +1,76 @@
+services:
+  db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_DB: appdb
+      POSTGRES_USER: etudiant
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets:
+      - db_password
+    networks:
+      - reseau_interne
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U etudiant -d appdb"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  worker:
+    build: ./worker
+    image: ecotrack-worker:1.0
+    networks:
+      - reseau_interne
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+
+
+  api:
+    build: ./api
+    image: ecotrack-api:1.0
+    ports:
+      - "5000:5000"
+    environment:
+      POSTGRES_DB: appdb
+      POSTGRES_USER: etudiant
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets:
+      - db_password
+    networks:
+      - reseau_interne
+      - reseau_public
+    depends_on:
+      db:
+        condition: service_healthy
+      worker:
+        condition: service_healthy
+
+  frontend:
+    build: ./frontend 
+    image: ecotrack-frontend:1.0
+    ports:
+      - "3000:3000"
+    networks:
+      - reseau_public
+    depends_on:
+      - api
+
+
+
+networks:
+  reseau_interne:
+    driver: bridge
+  reseau_public:
+    driver: bridge
+
+secrets:
+  db_password:
+    file: ./db_password.txt
+
+volumes:
+  pg_data:
